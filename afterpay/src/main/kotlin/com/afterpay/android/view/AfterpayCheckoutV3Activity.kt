@@ -34,6 +34,7 @@ import androidx.lifecycle.lifecycleScope
 import com.afterpay.android.Afterpay
 import com.afterpay.android.CancellationStatusV3
 import com.afterpay.android.R
+import com.afterpay.android.internal.CheckoutNavigationPolicy
 import com.afterpay.android.internal.CheckoutV3ViewModel
 import com.afterpay.android.internal.Html
 import com.afterpay.android.internal.getCheckoutV3OptionsExtra
@@ -65,6 +66,9 @@ internal class AfterpayCheckoutV3Activity : AppCompatActivity() {
       webViewClient = AfterpayWebViewClientV3(
         receivedError = ::handleError,
         received = ::received,
+        openExternalUri = { uri, fallback ->
+          CheckoutNavigationPolicy.openExternalUri(this@AfterpayCheckoutV3Activity, uri, fallback)
+        },
       )
       webChromeClient = AfterpayWebChromeClientV3(openExternalLink = ::open)
       val htmlData = Base64.encodeToString(Html.LOADING.toByteArray(), Base64.NO_PADDING)
@@ -98,9 +102,8 @@ internal class AfterpayCheckoutV3Activity : AppCompatActivity() {
   }
 
   private fun open(url: Uri) {
-    val intent = Intent(Intent.ACTION_VIEW, url)
-    if (intent.resolveActivity(packageManager) != null) {
-      startActivity(intent)
+    CheckoutNavigationPolicy.openExternalUri(this, url) { fallbackUrl ->
+      CheckoutNavigationPolicy.openExternalUri(this, Uri.parse(fallbackUrl))
     }
   }
 
@@ -162,6 +165,7 @@ internal class AfterpayCheckoutV3Activity : AppCompatActivity() {
 private class AfterpayWebViewClientV3(
   private val receivedError: () -> Unit,
   private val received: (CheckoutStatusV3) -> Unit,
+  private val openExternalUri: (Uri, (String) -> Unit) -> Unit,
 ) : WebViewClient() {
   override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
     val url = request?.url ?: return false
@@ -170,6 +174,18 @@ private class AfterpayWebViewClientV3(
     return when {
       status != null -> {
         received(status)
+        true
+      }
+
+      request.isForMainFrame && CheckoutNavigationPolicy.isExternalScheme(url) -> {
+        openExternalUri(url) { fallbackUrl ->
+          val fallbackStatus = CheckoutStatusV3.fromUrl(Uri.parse(fallbackUrl))
+          if (fallbackStatus != null) {
+            received(fallbackStatus)
+          } else {
+            view?.loadUrl(fallbackUrl)
+          }
+        }
         true
       }
 
