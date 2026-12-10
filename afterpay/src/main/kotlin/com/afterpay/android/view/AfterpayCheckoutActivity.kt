@@ -34,6 +34,7 @@ import androidx.appcompat.app.AppCompatActivity
 import com.afterpay.android.Afterpay
 import com.afterpay.android.CancellationStatus
 import com.afterpay.android.R
+import com.afterpay.android.internal.CheckoutNavigationPolicy
 import com.afterpay.android.internal.getCheckoutShouldLoadRedirectUrls
 import com.afterpay.android.internal.getCheckoutUrlExtra
 import com.afterpay.android.internal.putCancellationStatusExtra
@@ -73,6 +74,9 @@ internal class AfterpayCheckoutActivity : AppCompatActivity() {
         receivedError = ::handleError,
         completed = ::finish,
         shouldLoadRedirectUrls = intent.getCheckoutShouldLoadRedirectUrls(),
+        openExternalUri = { uri, fallback ->
+          CheckoutNavigationPolicy.openExternalUri(this@AfterpayCheckoutActivity, uri, fallback)
+        },
       )
       webChromeClient = AfterpayWebChromeClient(openExternalLink = ::open)
     }
@@ -112,9 +116,8 @@ internal class AfterpayCheckoutActivity : AppCompatActivity() {
   }
 
   private fun open(url: Uri) {
-    val intent = Intent(Intent.ACTION_VIEW, url)
-    if (intent.resolveActivity(packageManager) != null) {
-      startActivity(intent)
+    CheckoutNavigationPolicy.openExternalUri(this, url) { fallbackUrl ->
+      CheckoutNavigationPolicy.openExternalUri(this, Uri.parse(fallbackUrl))
     }
   }
 
@@ -165,6 +168,7 @@ private class AfterpayWebViewClient(
   private val receivedError: () -> Unit,
   private val completed: (CheckoutStatus) -> Unit,
   private val shouldLoadRedirectUrls: Boolean,
+  private val openExternalUri: (Uri, (String) -> Unit) -> Unit,
 ) : WebViewClient() {
   override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
     val url = request?.url ?: return false
@@ -177,6 +181,13 @@ private class AfterpayWebViewClient(
         }
 
         completed(status)
+        true
+      }
+
+      request.isForMainFrame && CheckoutNavigationPolicy.isExternalScheme(url) -> {
+        openExternalUri(url) { fallbackUrl ->
+          view?.loadUrl(fallbackUrl)
+        }
         true
       }
 
