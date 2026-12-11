@@ -20,13 +20,10 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import java.net.URISyntaxException
 import java.util.Locale
 
 internal object CheckoutNavigationPolicy {
 
-  private const val SCHEME_INTENT = "intent"
-  private const val EXTRA_BROWSER_FALLBACK_URL = "browser_fallback_url"
   private const val SCHEME_CASH_APP = "cashme"
   private val CASH_APP_WEB_HOSTS = setOf("cash.app", "cashstaging.app")
 
@@ -39,8 +36,12 @@ internal object CheckoutNavigationPolicy {
     "javascript",
   )
 
-  private val HTTP_SCHEMES = setOf("http", "https")
-  private val BLOCKED_EXTERNAL_SCHEMES = setOf("file", "content")
+  /**
+   * Schemes that are neither loaded nor handed to Android. `file` and `content` could expose local
+   * data. `intent` links can carry launch flags, a target package, and extras, which web content
+   * must not control, and checkout doesn't use them.
+   */
+  private val BLOCKED_EXTERNAL_SCHEMES = setOf("file", "content", "intent")
 
   fun isExternalScheme(uri: Uri): Boolean {
     val scheme = uri.scheme?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() } ?: return false
@@ -73,7 +74,7 @@ internal object CheckoutNavigationPolicy {
       startActivity(intent)
       true
     } catch (_: ActivityNotFoundException) {
-      val fallbackUrl = webFallbackUrl(uri, intent) ?: return false
+      val fallbackUrl = cashAppWebUrl(uri) ?: return false
       onFallbackUrl?.invoke(fallbackUrl)
       onFallbackUrl != null
     } catch (_: SecurityException) {
@@ -85,42 +86,9 @@ internal object CheckoutNavigationPolicy {
     if (isBlockedExternalScheme(uri)) {
       return null
     }
-
-    if (uri.scheme.equals(SCHEME_INTENT, ignoreCase = true)) {
-      val intent = try {
-        Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME)
-      } catch (_: URISyntaxException) {
-        return null
-      } catch (_: NumberFormatException) {
-        return null
-      } catch (_: IllegalArgumentException) {
-        return null
-      }
-      if (intent.data?.let(::isBlockedExternalScheme) == true) {
-        return null
-      }
-      intent.addCategory(Intent.CATEGORY_BROWSABLE)
-      intent.component = null
-      intent.selector = null
-      return intent
-    }
-
     return Intent(Intent.ACTION_VIEW, uri).apply {
       addCategory(Intent.CATEGORY_BROWSABLE)
     }
-  }
-
-  /**
-   * Returns the web page to load when no app can open [uri]: the `browser_fallback_url` of an
-   * `intent://` URI, or the https twin of a Cash App link. Only http and https URLs are returned.
-   */
-  private fun webFallbackUrl(uri: Uri, intent: Intent): String? {
-    val fallbackUrl = if (uri.scheme.equals(SCHEME_INTENT, ignoreCase = true)) {
-      intent.getStringExtra(EXTRA_BROWSER_FALLBACK_URL)
-    } else {
-      cashAppWebUrl(uri)
-    }
-    return fallbackUrl?.takeIf { it.isNotBlank() && isHttpScheme(Uri.parse(it)) }
   }
 
   /**
@@ -142,10 +110,5 @@ internal object CheckoutNavigationPolicy {
   private fun isBlockedExternalScheme(uri: Uri): Boolean {
     val scheme = uri.scheme?.lowercase(Locale.ROOT) ?: return false
     return scheme in BLOCKED_EXTERNAL_SCHEMES
-  }
-
-  private fun isHttpScheme(uri: Uri): Boolean {
-    val scheme = uri.scheme?.lowercase(Locale.ROOT) ?: return false
-    return scheme in HTTP_SCHEMES
   }
 }
