@@ -27,6 +27,8 @@ internal object CheckoutNavigationPolicy {
 
   private const val SCHEME_INTENT = "intent"
   private const val EXTRA_BROWSER_FALLBACK_URL = "browser_fallback_url"
+  private const val SCHEME_CASH_APP = "cashme"
+  private val CASH_APP_WEB_HOSTS = setOf("cash.app", "cashstaging.app")
 
   private val WEB_VIEW_SCHEMES = setOf(
     "http",
@@ -71,14 +73,9 @@ internal object CheckoutNavigationPolicy {
       startActivity(intent)
       true
     } catch (_: ActivityNotFoundException) {
-      if (uri.scheme.equals(SCHEME_INTENT, ignoreCase = true)) {
-        val fallbackUrl = intent.getStringExtra(EXTRA_BROWSER_FALLBACK_URL)
-        if (!fallbackUrl.isNullOrBlank() && isHttpScheme(Uri.parse(fallbackUrl))) {
-          onFallbackUrl?.invoke(fallbackUrl)
-          return onFallbackUrl != null
-        }
-      }
-      false
+      val fallbackUrl = webFallbackUrl(uri, intent) ?: return false
+      onFallbackUrl?.invoke(fallbackUrl)
+      onFallbackUrl != null
     } catch (_: SecurityException) {
       false
     }
@@ -111,6 +108,35 @@ internal object CheckoutNavigationPolicy {
     return Intent(Intent.ACTION_VIEW, uri).apply {
       addCategory(Intent.CATEGORY_BROWSABLE)
     }
+  }
+
+  /**
+   * Returns the web page to load when no app can open [uri]: the `browser_fallback_url` of an
+   * `intent://` URI, or the https twin of a Cash App link. Only http and https URLs are returned.
+   */
+  private fun webFallbackUrl(uri: Uri, intent: Intent): String? {
+    val fallbackUrl = if (uri.scheme.equals(SCHEME_INTENT, ignoreCase = true)) {
+      intent.getStringExtra(EXTRA_BROWSER_FALLBACK_URL)
+    } else {
+      cashAppWebUrl(uri)
+    }
+    return fallbackUrl?.takeIf { it.isNotBlank() && isHttpScheme(Uri.parse(it)) }
+  }
+
+  /**
+   * Cash App sign-in links such as `cashme://cash.app/f/...` have an https twin on the same host.
+   * When Cash App is not installed, Cash serves that https link as its web sign-in, so the shopper
+   * can still finish checkout instead of tapping a button that does nothing.
+   */
+  private fun cashAppWebUrl(uri: Uri): String? {
+    if (!uri.scheme.equals(SCHEME_CASH_APP, ignoreCase = true)) {
+      return null
+    }
+    val host = uri.host?.lowercase(Locale.ROOT) ?: return null
+    if (host !in CASH_APP_WEB_HOSTS) {
+      return null
+    }
+    return uri.buildUpon().scheme("https").build().toString()
   }
 
   private fun isBlockedExternalScheme(uri: Uri): Boolean {

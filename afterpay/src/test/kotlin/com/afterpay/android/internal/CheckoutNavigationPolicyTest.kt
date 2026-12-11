@@ -230,6 +230,52 @@ class CheckoutNavigationPolicyTest {
   }
 
   @Test
+  fun `openExternalUri falls back to the https twin of a Cash App link when Cash App is missing`() {
+    val cashAppLinks = mapOf(
+      "cashme://cash.app/f/GRANTLY_MANAGED_GRANT%3Frequest_id=GRR_1-abc&method=mobile_url&fallback=liaison" to
+        "https://cash.app/f/GRANTLY_MANAGED_GRANT%3Frequest_id=GRR_1-abc&method=mobile_url&fallback=liaison",
+      "CASHME://cashstaging.app/f/GRANTLY_MANAGED_GRANT%3Frequest_id=GRR_2-def" to
+        "https://cashstaging.app/f/GRANTLY_MANAGED_GRANT%3Frequest_id=GRR_2-def",
+    )
+
+    cashAppLinks.forEach { (link, expectedFallback) ->
+      var fallbackUrl: String? = null
+
+      val opened = CheckoutNavigationPolicy.openExternalUri(
+        uri = Uri.parse(link),
+        startActivity = { throw ActivityNotFoundException("Not installed") },
+        onFallbackUrl = { fallbackUrl = it },
+      )
+
+      assertTrue("Expected $link to fall back to the web", opened)
+      assertEquals(expectedFallback, fallbackUrl)
+    }
+  }
+
+  @Test
+  fun `openExternalUri does not invent a web fallback for other custom schemes or hosts`() {
+    val noTwin = listOf(
+      "cashme://example.com/f/abc",
+      "cashme:abc",
+      "cashapp://cash.app/f/abc",
+      "market://details?id=com.squareup.cash",
+    )
+
+    noTwin.forEach { link ->
+      var fallbackUrl: String? = null
+
+      val opened = CheckoutNavigationPolicy.openExternalUri(
+        uri = Uri.parse(link),
+        startActivity = { throw ActivityNotFoundException("Not installed") },
+        onFallbackUrl = { fallbackUrl = it },
+      )
+
+      assertFalse("Expected $link not to open", opened)
+      assertNull("Expected no web fallback for $link", fallbackUrl)
+    }
+  }
+
+  @Test
   fun `openExternalUri does not invoke fallback when intent URI succeeds`() {
     val intentUri = Uri.parse(
       "intent://cash.app/auth" +

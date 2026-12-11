@@ -133,6 +133,34 @@ class CheckoutWebViewClientNavigationTest {
   }
 
   @Test
+  fun `AfterpayCheckoutV2Activity checkout WebView loads Cash App web sign-in when Cash App is missing`() {
+    val intent = Intent(RuntimeEnvironment.getApplication(), AfterpayCheckoutV2Activity::class.java)
+      .putCheckoutV2OptionsExtra(AfterpayCheckoutV2Options())
+
+    Robolectric.buildActivity(AfterpayCheckoutV2Activity::class.java, intent).use { controller ->
+      val activity = controller.setup().get()
+      val bootstrapWebView = activity.findViewById<WebView>(R.id.afterpay_webView)
+      val frameLayout = activity.findViewById<FrameLayout>(R.id.afterpay_webView_frame_layout)
+      val message = Message.obtain(Handler(Looper.getMainLooper()))
+      message.obj = bootstrapWebView.WebViewTransport()
+      shadowOf(bootstrapWebView).webChromeClient.onCreateWindow(bootstrapWebView, false, true, message)
+
+      val checkoutWebView = frameLayout.getChildAt(frameLayout.childCount - 1) as WebView
+      val checkoutClient = shadowOf(checkoutWebView).webViewClient
+      shadowOf(RuntimeEnvironment.getApplication()).checkActivities(true)
+
+      val cashAppLink = "cashme://cash.app/f/GRANTLY_MANAGED_GRANT%3Frequest_id=GRR_1-abc&fallback=liaison"
+      assertTrue(checkoutClient.shouldOverrideUrlLoading(checkoutWebView, requestFor(cashAppLink)))
+
+      assertNull(shadowOf(activity).nextStartedActivity)
+      assertEquals(
+        "https://cash.app/f/GRANTLY_MANAGED_GRANT%3Frequest_id=GRR_1-abc&fallback=liaison",
+        shadowOf(checkoutWebView).lastLoadedUrl,
+      )
+    }
+  }
+
+  @Test
   fun `AfterpayCheckoutV3Activity intercepts external schemes and allows https`() {
     val intent = Intent(RuntimeEnvironment.getApplication(), AfterpayCheckoutV3Activity::class.java)
       .putCheckoutV3OptionsExtra(AfterpayCheckoutV3Options())
