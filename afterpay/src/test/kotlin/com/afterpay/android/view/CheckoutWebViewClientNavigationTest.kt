@@ -161,6 +161,30 @@ class CheckoutWebViewClientNavigationTest {
   }
 
   @Test
+  fun `AfterpayCheckoutV2Activity checkout WebView drops intent links without starting anything`() {
+    val intent = Intent(RuntimeEnvironment.getApplication(), AfterpayCheckoutV2Activity::class.java)
+      .putCheckoutV2OptionsExtra(AfterpayCheckoutV2Options())
+
+    Robolectric.buildActivity(AfterpayCheckoutV2Activity::class.java, intent).use { controller ->
+      val activity = controller.setup().get()
+      val bootstrapWebView = activity.findViewById<WebView>(R.id.afterpay_webView)
+      val frameLayout = activity.findViewById<FrameLayout>(R.id.afterpay_webView_frame_layout)
+      val message = Message.obtain(Handler(Looper.getMainLooper()))
+      message.obj = bootstrapWebView.WebViewTransport()
+      shadowOf(bootstrapWebView).webChromeClient.onCreateWindow(bootstrapWebView, false, true, message)
+
+      val checkoutWebView = frameLayout.getChildAt(frameLayout.childCount - 1) as WebView
+      val checkoutClient = shadowOf(checkoutWebView).webViewClient
+
+      val intentLink = "intent://x#Intent;scheme=foo;package=evil.app;launchFlags=0x02000000;end"
+      assertTrue(checkoutClient.shouldOverrideUrlLoading(checkoutWebView, requestFor(intentLink)))
+
+      assertNull(shadowOf(activity).nextStartedActivity)
+      assertNull(shadowOf(checkoutWebView).lastLoadedUrl)
+    }
+  }
+
+  @Test
   fun `AfterpayCheckoutV3Activity intercepts external schemes and allows https`() {
     val intent = Intent(RuntimeEnvironment.getApplication(), AfterpayCheckoutV3Activity::class.java)
       .putCheckoutV3OptionsExtra(AfterpayCheckoutV3Options())

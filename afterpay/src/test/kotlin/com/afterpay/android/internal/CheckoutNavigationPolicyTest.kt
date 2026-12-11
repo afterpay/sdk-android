@@ -142,94 +142,6 @@ class CheckoutNavigationPolicyTest {
   }
 
   @Test
-  fun `openExternalUri hardens intent URIs by clearing component and selector and adding CATEGORY_BROWSABLE`() {
-    val intentUri = Uri.parse(
-      "intent://cash.app/auth" +
-        "#Intent;scheme=cashme;package=com.squareup.cash;" +
-        "component=com.example/.InternalActivity;" +
-        "SEL;component=com.example/.OtherActivity;end",
-    )
-    var startedIntent: Intent? = null
-
-    val opened = CheckoutNavigationPolicy.openExternalUri(
-      uri = intentUri,
-      startActivity = { startedIntent = it },
-    )
-
-    assertTrue(opened)
-    assertNotNull(startedIntent)
-    assertNull(startedIntent?.component)
-    assertNull(startedIntent?.selector)
-    assertTrue(startedIntent?.hasCategory(Intent.CATEGORY_BROWSABLE) == true)
-    assertEquals("com.squareup.cash", startedIntent?.`package`)
-    assertEquals(Uri.parse("cashme://cash.app/auth"), startedIntent?.data)
-  }
-
-  @Test
-  fun `openExternalUri falls back to https browser_fallback_url when intent URI handler is missing`() {
-    val intentUri = Uri.parse(
-      "intent://cash.app/auth" +
-        "#Intent;scheme=cashme;package=com.squareup.cash;" +
-        "S.browser_fallback_url=https%3A%2F%2Fcash.app%2Flogin;end",
-    )
-    var fallbackUrl: String? = null
-
-    val opened = CheckoutNavigationPolicy.openExternalUri(
-      uri = intentUri,
-      startActivity = { throw ActivityNotFoundException("Not installed") },
-      onFallbackUrl = { fallbackUrl = it },
-    )
-
-    assertTrue(opened)
-    assertEquals("https://cash.app/login", fallbackUrl)
-  }
-
-  @Test
-  fun `openExternalUri falls back to http browser_fallback_url when intent URI handler is missing`() {
-    val intentUri = Uri.parse(
-      "intent://cash.app/auth" +
-        "#Intent;scheme=cashme;" +
-        "S.browser_fallback_url=http%3A%2F%2Fcash.app%2Flogin;end",
-    )
-    var fallbackUrl: String? = null
-
-    val opened = CheckoutNavigationPolicy.openExternalUri(
-      uri = intentUri,
-      startActivity = { throw ActivityNotFoundException("Not installed") },
-      onFallbackUrl = { fallbackUrl = it },
-    )
-
-    assertTrue(opened)
-    assertEquals("http://cash.app/login", fallbackUrl)
-  }
-
-  @Test
-  fun `openExternalUri rejects non-http browser_fallback_url schemes`() {
-    val unsafeFallbacks = listOf(
-      "javascript%3Aalert(1)",
-      "file%3A%2F%2F%2Fetc%2Fpasswd",
-      "cashme%3A%2F%2Fcash.app%2Fauth",
-      "intent%3A%2F%2Fevil%23Intent%3Bend",
-    )
-
-    unsafeFallbacks.forEach { encodedFallback ->
-      val intentUri = Uri.parse(
-        "intent://cash.app/auth#Intent;scheme=cashme;S.browser_fallback_url=$encodedFallback;end",
-      )
-      var fallbackUrl: String? = null
-
-      val opened = CheckoutNavigationPolicy.openExternalUri(
-        uri = intentUri,
-        startActivity = { throw ActivityNotFoundException("Not installed") },
-        onFallbackUrl = { fallbackUrl = it },
-      )
-
-      assertFalse("Expected unsafe fallback $encodedFallback to be rejected", opened)
-      assertNull("Expected unsafe fallback $encodedFallback not to be invoked", fallbackUrl)
-    }
-  }
-
-  @Test
   fun `openExternalUri falls back to the https twin of a Cash App link when Cash App is missing`() {
     val cashAppLinks = mapOf(
       "cashme://cash.app/f/GRANTLY_MANAGED_GRANT%3Frequest_id=GRR_1-abc&method=mobile_url&fallback=liaison" to
@@ -276,58 +188,26 @@ class CheckoutNavigationPolicyTest {
   }
 
   @Test
-  fun `openExternalUri does not invoke fallback when intent URI succeeds`() {
-    val intentUri = Uri.parse(
-      "intent://cash.app/auth" +
-        "#Intent;scheme=cashme;" +
-        "S.browser_fallback_url=https%3A%2F%2Fcash.app%2Flogin;end",
-    )
-    var fallbackCalled = false
-
-    val opened = CheckoutNavigationPolicy.openExternalUri(
-      uri = intentUri,
-      startActivity = {},
-      onFallbackUrl = { fallbackCalled = true },
-    )
-
-    assertTrue(opened)
-    assertFalse(fallbackCalled)
-  }
-
-  @Test
-  fun `openExternalUri handles malformed intent URI safely`() {
-    val malformed = listOf(
-      "intent://cash.app/auth#Intent;invalid",
-      "intent://cash.app/auth#Intent;launchFlags=notanumber;end",
-      "intent://cash.app/auth#Intent;i.count=notanumber;end",
-    )
-
-    malformed.forEach { raw ->
-      val opened = CheckoutNavigationPolicy.openExternalUri(
-        uri = Uri.parse(raw),
-        startActivity = { error("Should not start activity for malformed intent URI: $raw") },
-      )
-
-      assertFalse("Expected malformed intent URI to fail safely: $raw", opened)
-    }
-  }
-
-  @Test
-  fun `openExternalUri blocks file and content URIs directly and inside intent URIs`() {
+  fun `openExternalUri never opens file, content, or intent URIs`() {
     val blockedUris = listOf(
       "file:///etc/hosts",
       "content://com.example.provider/secret",
-      "intent:///etc/hosts#Intent;scheme=file;end",
-      "intent://com.example.provider/secret#Intent;scheme=content;end",
+      "intent://cash.app/auth#Intent;scheme=cashme;package=com.squareup.cash;end",
+      "intent://x#Intent;scheme=foo;package=evil.app;launchFlags=0x02000000;end",
+      "INTENT://cash.app/auth#Intent;scheme=cashme;S.browser_fallback_url=https%3A%2F%2Fcash.app;end",
     )
 
     blockedUris.forEach { raw ->
+      var fallbackUrl: String? = null
+
       val opened = CheckoutNavigationPolicy.openExternalUri(
         uri = Uri.parse(raw),
         startActivity = { error("Should not start activity for blocked URI: $raw") },
+        onFallbackUrl = { fallbackUrl = it },
       )
 
       assertFalse("Expected blocked URI to be rejected: $raw", opened)
+      assertNull("Expected no fallback for blocked URI: $raw", fallbackUrl)
     }
   }
 
