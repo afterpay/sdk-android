@@ -29,6 +29,7 @@ import com.afterpay.android.internal.ConfigurationObservable
 import com.afterpay.android.internal.coloredDrawable
 import com.afterpay.android.internal.dp
 import com.afterpay.android.internal.rippleDrawable
+import com.afterpay.android.model.Configuration
 import com.afterpay.android.view.AfterpayColorScheme.AfterpayBlackOnMint
 import com.afterpay.android.view.AfterpayColorScheme.AfterpayBlackOnWhite
 import com.afterpay.android.view.AfterpayColorScheme.AfterpayCashAppAlt
@@ -69,11 +70,18 @@ class AfterpayPaymentButton @JvmOverloads constructor(
     applyConfiguration()
   }
 
+  // The configuration this button was last drawn with. Must be declared before `init` so its
+  // initializer doesn't overwrite the value assigned there.
+  private var appliedConfiguration: Configuration? = null
+
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
     ConfigurationObservable.addObserver(configurationObserver)
-    // The configuration may have changed while this view was detached and not observing.
-    applyConfiguration()
+    // The configuration may have changed while this view was detached and not observing. Skip the
+    // redraw otherwise, so views that attach and detach often (e.g. in lists) don't redraw each time.
+    if (Afterpay.configuration != appliedConfiguration) {
+      applyConfiguration()
+    }
   }
 
   override fun onDetachedFromWindow() {
@@ -82,6 +90,7 @@ class AfterpayPaymentButton @JvmOverloads constructor(
   }
 
   init {
+    appliedConfiguration = Afterpay.configuration
     updateContentDescription()
     scaleType = FIT_CENTER
     adjustViewBounds = true
@@ -111,6 +120,7 @@ class AfterpayPaymentButton @JvmOverloads constructor(
    * and redraws, so the button reflects a region change made via [Afterpay.setConfiguration].
    */
   private fun applyConfiguration() {
+    appliedConfiguration = Afterpay.configuration
     updateContentDescription()
     // Setting colorScheme triggers update().
     colorScheme = style.toColorScheme(Afterpay.locale)
