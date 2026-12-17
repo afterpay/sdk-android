@@ -66,12 +66,14 @@ class AfterpayPaymentButton @JvmOverloads constructor(
     }
 
   private val configurationObserver = Observer { _, _ ->
-    update()
+    applyConfiguration()
   }
 
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
     ConfigurationObservable.addObserver(configurationObserver)
+    // The configuration may have changed while this view was detached and not observing.
+    applyConfiguration()
   }
 
   override fun onDetachedFromWindow() {
@@ -80,10 +82,7 @@ class AfterpayPaymentButton @JvmOverloads constructor(
   }
 
   init {
-    contentDescription = String.format(
-      Afterpay.strings.paymentButtonContentDescription,
-      resources.getString(Afterpay.brand.description),
-    )
+    updateContentDescription()
     scaleType = FIT_CENTER
     adjustViewBounds = true
     setPadding(PADDING.dp)
@@ -105,6 +104,23 @@ class AfterpayPaymentButton @JvmOverloads constructor(
     }
 
     update()
+  }
+
+  /**
+   * Re-derives everything that depends on the global [Afterpay] configuration (brand, locale)
+   * and redraws, so the button reflects a region change made via [Afterpay.setConfiguration].
+   */
+  private fun applyConfiguration() {
+    updateContentDescription()
+    // Setting colorScheme triggers update().
+    colorScheme = style.toColorScheme(Afterpay.locale)
+  }
+
+  private fun updateContentDescription() {
+    contentDescription = String.format(
+      Afterpay.strings.paymentButtonContentDescription,
+      resources.getString(Afterpay.brand.description),
+    )
   }
 
   private fun update() {
@@ -156,28 +172,37 @@ class AfterpayPaymentButton @JvmOverloads constructor(
     requestLayout()
   }
 
-  enum class ButtonText(
-    @DrawableRes val monochromeDrawableResId: Int,
-    @DrawableRes val polychromeDrawableResId: Int,
-  ) {
-
-    PAY(
-      monochromeDrawableResId = Afterpay.drawables.buttonPayNowForegroundMonochrome,
-      polychromeDrawableResId = Afterpay.drawables.buttonPayNowForegroundPolychrome,
-    ),
-    BUY(
-      monochromeDrawableResId = Afterpay.drawables.buttonBuyNowForegroundMonochrome,
-      polychromeDrawableResId = Afterpay.drawables.buttonBuyNowForegroundPolychrome,
-    ),
-    CHECKOUT(
-      monochromeDrawableResId = Afterpay.drawables.buttonCheckoutForegroundMonochrome,
-      polychromeDrawableResId = Afterpay.drawables.buttonCheckoutForegroundPolychrome,
-    ),
-    CONTINUE(
-      monochromeDrawableResId = Afterpay.drawables.buttonPlaceOrderForegroundMonochrome,
-      polychromeDrawableResId = Afterpay.drawables.buttonPlaceOrderForegroundPolychrome,
-    ),
+  enum class ButtonText {
+    PAY,
+    BUY,
+    CHECKOUT,
+    CONTINUE,
     ;
+
+    // Resolved on every access rather than stored as constructor arguments: enum entries are
+    // created once per process, so storing these would freeze the brand assets to whichever
+    // locale was configured when ButtonText was first loaded.
+    @get:DrawableRes
+    val monochromeDrawableResId: Int
+      get() = Afterpay.drawables.let { drawables ->
+        when (this) {
+          PAY -> drawables.buttonPayNowForegroundMonochrome
+          BUY -> drawables.buttonBuyNowForegroundMonochrome
+          CHECKOUT -> drawables.buttonCheckoutForegroundMonochrome
+          CONTINUE -> drawables.buttonPlaceOrderForegroundMonochrome
+        }
+      }
+
+    @get:DrawableRes
+    val polychromeDrawableResId: Int
+      get() = Afterpay.drawables.let { drawables ->
+        when (this) {
+          PAY -> drawables.buttonPayNowForegroundPolychrome
+          BUY -> drawables.buttonBuyNowForegroundPolychrome
+          CHECKOUT -> drawables.buttonCheckoutForegroundPolychrome
+          CONTINUE -> drawables.buttonPlaceOrderForegroundPolychrome
+        }
+      }
 
     internal fun drawableResIdForColorScheme(colorScheme: AfterpayColorScheme) = when (colorScheme) {
       AfterpayCashAppDefault -> polychromeDrawableResId
