@@ -21,6 +21,7 @@ import com.afterpay.android.Afterpay
 import com.afterpay.android.AfterpayEnvironment
 import com.afterpay.android.R
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -81,6 +82,19 @@ class AfterpayPaymentButtonConfigurationTest {
         R.drawable.clearpay_button_pay_now_fg_en,
         shadowOf(button.drawable).createdFromResId,
       )
+    }
+
+  @Test
+  fun `re-attaching without a region change does not redraw`() =
+    withAttachedButton { button, container ->
+      val drawable = button.drawable
+      val background = button.background
+
+      container.removeView(button)
+      container.addView(button)
+
+      assertSame(drawable, button.drawable)
+      assertSame(background, button.background)
     }
 
   private fun withAttachedButton(block: (AfterpayPaymentButton, FrameLayout) -> Unit) {
