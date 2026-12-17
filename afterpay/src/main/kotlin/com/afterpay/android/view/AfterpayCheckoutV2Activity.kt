@@ -17,7 +17,6 @@ package com.afterpay.android.view
 
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -48,6 +47,7 @@ import com.afterpay.android.internal.AfterpayCheckoutCompletion
 import com.afterpay.android.internal.AfterpayCheckoutMessage
 import com.afterpay.android.internal.AfterpayCheckoutV2
 import com.afterpay.android.internal.CheckoutLogMessage
+import com.afterpay.android.internal.CheckoutNavigationPolicy
 import com.afterpay.android.internal.Html
 import com.afterpay.android.internal.ShippingAddressMessage
 import com.afterpay.android.internal.ShippingOptionMessage
@@ -159,10 +159,9 @@ internal class AfterpayCheckoutV2Activity : AppCompatActivity() {
   }
 
   private fun open(url: Uri) {
-    val intent = Intent(Intent.ACTION_VIEW, url)
-    try {
-      startActivity(intent)
-    } catch (ex: ActivityNotFoundException) {}
+    CheckoutNavigationPolicy.openExternalUri(this, url) { fallbackUrl ->
+      CheckoutNavigationPolicy.openExternalUri(this, Uri.parse(fallbackUrl))
+    }
   }
 
   private fun errorAlert(retryAction: () -> Unit) =
@@ -261,6 +260,17 @@ private class BootstrapWebChromeClient(
     webView.settings.domStorageEnabled = true
 
     webView.webViewClient = object : WebViewClient() {
+      override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+        val url = request?.url ?: return false
+        if (request.isForMainFrame && CheckoutNavigationPolicy.isExternalScheme(url)) {
+          CheckoutNavigationPolicy.openExternalUri(context, url) { fallbackUrl ->
+            view?.loadUrl(fallbackUrl)
+          }
+          return true
+        }
+        return false
+      }
+
       override fun onPageFinished(view: WebView?, url: String?) {
         webView.visibility = VISIBLE
         onPageFinished()
